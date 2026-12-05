@@ -58,6 +58,17 @@ Honest numbers only; a failed gate is recorded as failed.
     Hermes + full working set) — under the ~40 GB threshold, so no
     test loads yet. P1+ gate runs wait for headroom; code-only work
     continues meanwhile.
+  - RAM WATCH 20:30–20:53 ET (8 checks, ~3 min apart): free RAM stayed
+    6–11 GB the whole window (wired grew 38G -> 46G; the Hermes GGUF
+    session is still GENERATING). No test load was attempted — the
+    ~40 GB rule held. ALL phase gates (P1 parity, P2–P7, the final
+    2,000-token bench) are CODE-COMPLETE and blocked only on this
+    headroom. Next attempt: re-check `lms ps` + PhysMem; when free
+    RAM >= ~40 GB, run in order:
+      .venv/bin/python mac/tests/parity_p1.py        (P1)
+      Studio python mac/tests/gates.py p2|p3|p4|p5|p7
+      Studio python -m qwen4mac.cli --spec dflash bench --tokens 2000
+    (run from ~/qwengine-mac/mac; commit + push after each gate.)
 - P1 load + parity vs mlx-vlm 0.8.3 qwen4_moe: PENDING (code written; reference venv building)
 - P2 plain decode: PENDING (code written)
 - P3 prefill / long context / snapshots: PENDING (code written)
