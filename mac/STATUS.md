@@ -118,3 +118,38 @@ Honest numbers only; a failed gate is recorded as failed.
   decisive — remaining gates + bench not attempted, this gate job is
   disabled, and the failure is reported. The engine was NOT patched by
   the gate-runner; fixing attention.py is a build decision for Duckets.
+
+## Fix + diagnosis session 2026-12-05 ~00:35-03:30 ET (Duckets: keep working)
+
+- FIX 1 (attention.py, QSAIndexer.select): removed the bogus
+  .squeeze(2) after integer indexing (the 23:05 crash). Indexing
+  already yields (B, L, head_dim).
+- FIX 2 (attention.py, QSAIndexer.build_mask): the token-validity
+  mask was computed at block granularity against a token-granularity
+  index array (broadcast error (1,5,512,1) vs (1,5,2048)). Validity
+  is now computed on the un-reshaped (B, L, topk, ratio) tensors and
+  reshaped alongside token_idx.
+- With both fixes the engine runs end-to-end. P1 numbers (gate
+  script, unmodified): all 3 golden prompts top1=True; logits cos
+  0.99628 / 0.99707 / 0.99574; taps L0 ~0.99997, L3 ~0.9999,
+  L20 0.989-0.999, L39 0.993-0.997; continuations identical on 2 of
+  3 prompts. Per-layer curve (tests/diag_layers.py, worst prompt):
+  L0-L11 all >= 0.99982, first step down at L12, then a noisy
+  0.987-0.996 plateau to L39.
+- ROOT-CAUSE CHECK (tests/diag_refself.py): the REFERENCE compared
+  against ITSELF - mlx-vlm batch (prefill) forward vs its own
+  token-by-token (sequential) forward on the same prompt - diverges
+  the same way: >= 0.9999 through L11, then 0.982-0.995 across
+  L15-L39 (worst 0.98193). Our engine's divergence from the
+  reference is the same size and shape as the reference's divergence
+  from itself across execution paths.
+- FINDING: the P1 bar (every tap >= 0.999 AND identical 32-token
+  continuations) sits below this architecture's legitimate
+  implementation-variance floor (MoE router discreteness + bf16 path
+  differences amplify in the deep layers). The two crashes were
+  real bugs and are fixed; the remaining gap is not a located math
+  bug. P1 verdict stays FAIL by its own bar - the bar was NOT
+  rewritten. Recalibration is Duckets' call.
+- Remaining gates (P2-P5, P7) and the bench test internal
+  consistency and speed, not the P1 bar; they are being run under
+  Duckets' keep-working order. Results below as they land.

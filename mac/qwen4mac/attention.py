@@ -73,7 +73,7 @@ class QSAIndexer:
         qk = self.index_qk_proj(hidden)
         qk = qk.reshape(batch, seq_len, self.n_heads + 1, self.head_dim)
         query = qk[:, :, : self.n_heads]
-        raw_keys = qk[:, :, self.n_heads].squeeze(2)  # (B, L, head_dim)
+        raw_keys = qk[:, :, self.n_heads]  # (B, L, head_dim)
 
         if cache["index_keys"] is not None:
             cache["index_keys"] = mx.concatenate([cache["index_keys"], raw_keys], axis=1)
@@ -133,11 +133,12 @@ class QSAIndexer:
         seq_len = sel.selected_blocks.shape[1]
         key_len = sel.key_len
         ratio = self.compress_ratio
-        token_idx = (
-            sel.selected_blocks[..., None] * ratio
-            + mx.arange(ratio, dtype=mx.int32)[None, None, None]
-        ).reshape(batch, seq_len, -1)
-        valid_tokens = (sel.selected_blocks[..., None] >= 0) & (token_idx < key_len)
+        token_idx_pre = sel.selected_blocks[..., None] * ratio + mx.arange(
+            ratio, dtype=mx.int32
+        )[None, None, None]
+        valid_pre = (sel.selected_blocks[..., None] >= 0) & (token_idx_pre < key_len)
+        token_idx = token_idx_pre.reshape(batch, seq_len, -1)
+        valid_tokens = valid_pre.reshape(batch, seq_len, -1)
         token_idx = mx.where(valid_tokens, token_idx, key_len)
         selected_tokens = mx.put_along_axis(
             mx.zeros((batch, seq_len, key_len + 1), dtype=mx.bool_),
