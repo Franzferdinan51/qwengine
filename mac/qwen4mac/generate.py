@@ -60,6 +60,23 @@ def sample_token(logits: mx.array, params: SamplingParams, history: List[int]) -
     return mx.random.categorical(logits)
 
 
+
+def as_token_ids(encoded) -> List[int]:
+    """Normalize tokenizer output to a flat List[int].
+
+    transformers >= 5 returns a BatchEncoding from apply_chat_template
+    (older versions return List[int]; tokenizers returns an Encoding).
+    All shapes are flattened to plain ints here.
+    """
+    if hasattr(encoded, 'input_ids'):
+        encoded = encoded.input_ids
+    if hasattr(encoded, 'ids'):
+        encoded = encoded.ids
+    ids = list(encoded)
+    if ids and isinstance(ids[0], (list, tuple)):
+        ids = list(ids[0])
+    return [int(t) for t in ids]
+
 class Engine:
     def __init__(self, model_path: str | Path):
         self.model_path = Path(model_path)
@@ -128,13 +145,15 @@ class Engine:
         use_chat_template: bool = True,
     ) -> str:
         if use_chat_template:
-            ids = self.tokenizer.apply_chat_template(
-                [{"role": "user", "content": prompt}],
-                add_generation_prompt=True,
-                tokenize=True,
+            ids = as_token_ids(
+                self.tokenizer.apply_chat_template(
+                    [{"role": "user", "content": prompt}],
+                    add_generation_prompt=True,
+                    tokenize=True,
+                )
             )
         else:
-            ids = self.tokenizer.encode(prompt)
+            ids = as_token_ids(self.tokenizer.encode(prompt))
         tokens = list(self.generate(ids, max_tokens=max_tokens, params=params))
         return self.tokenizer.decode(tokens, skip_special_tokens=True)
 

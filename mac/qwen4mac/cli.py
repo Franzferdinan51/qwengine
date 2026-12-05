@@ -12,7 +12,7 @@ import argparse
 import time
 from pathlib import Path
 
-from .generate import Engine, SamplingParams
+from .generate import Engine, SamplingParams, as_token_ids
 
 DEFAULT_MODEL = "/Volumes/Sabrent/lmstudio-models/duckets/Qwen4-35B-A3B-MLX-mxfp4"
 DEFAULT_DRAFTER = "/Volumes/Sabrent/lmstudio-models/unsloth/Qwen4-35B-A3B-Dflash2"
@@ -51,10 +51,12 @@ def _make_generator(args, engine):
 def cmd_generate(args) -> int:
     engine = _load_engine(args)
     params = SamplingParams(temperature=args.temperature, top_p=args.top_p, top_k=args.top_k)
-    prompt_ids = engine.tokenizer.apply_chat_template(
-        [{"role": "user", "content": args.prompt}],
-        add_generation_prompt=True,
-        tokenize=True,
+    prompt_ids = as_token_ids(
+        engine.tokenizer.apply_chat_template(
+            [{"role": "user", "content": args.prompt}],
+            add_generation_prompt=True,
+            tokenize=True,
+        )
     )
     gen = _make_generator(args, engine)
     if gen is None:
@@ -76,10 +78,12 @@ def cmd_generate(args) -> int:
 def cmd_bench(args) -> int:
     """Sustained decode bench: fixed prompt, greedy, N tokens, tok/s."""
     engine = _load_engine(args)
-    prompt_ids = engine.tokenizer.apply_chat_template(
-        [{"role": "user", "content": args.prompt}],
-        add_generation_prompt=True,
-        tokenize=True,
+    prompt_ids = as_token_ids(
+        engine.tokenizer.apply_chat_template(
+            [{"role": "user", "content": args.prompt}],
+            add_generation_prompt=True,
+            tokenize=True,
+        )
     )
     gen = _make_generator(args, engine)
     params = SamplingParams(temperature=0.0)

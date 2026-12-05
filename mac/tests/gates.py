@@ -29,6 +29,9 @@ GOLDEN = [
 ]
 
 
+from qwen4mac.generate import as_token_ids
+
+
 def load_engine():
     from qwen4mac.generate import Engine
 
@@ -38,8 +41,12 @@ def load_engine():
 
 
 def chat_ids(engine, text: str):
-    return engine.tokenizer.apply_chat_template(
-        [{"role": "user", "content": text}], add_generation_prompt=True, tokenize=True
+    from qwen4mac.generate import as_token_ids
+
+    return as_token_ids(
+        engine.tokenizer.apply_chat_template(
+            [{"role": "user", "content": text}], add_generation_prompt=True, tokenize=True
+        )
     )
 
 
@@ -82,7 +89,7 @@ def gate_p3() -> int:
         reps = max(1, target_len // (len(filler.split()) + len(needle.split())))
         body = (filler * reps)[: target_len * 4]
         text_prompt = body + needle + body + f"\nQuestion: what is the secret code mentioned above? Answer with just the code."
-        ids = engine.tokenizer.encode(text_prompt)
+        ids = as_token_ids(engine.tokenizer.encode(text_prompt))
         print(f"{label}: prompt tokens {len(ids)}")
         out = engine.generate_text(
             text_prompt, max_tokens=60, params=SamplingParams(), use_chat_template=False
@@ -131,7 +138,7 @@ def gate_p4() -> int:
     gen = DFlashGenerator(engine, drafter, block_size=8)
     ok = True
     for prompt in GOLDEN:
-        ids = engine.tokenizer.encode(prompt)
+        ids = as_token_ids(engine.tokenizer.encode(prompt))
         plain = plain_greedy(engine, ids, 200)
         spec, stats = gen.generate(ids, max_tokens=200)
         same = plain == spec
@@ -163,7 +170,7 @@ def gate_p5() -> int:
     gen = MTPGenerator(engine, head)
     ok = True
     for prompt in GOLDEN:
-        ids = engine.tokenizer.encode(prompt)
+        ids = as_token_ids(engine.tokenizer.encode(prompt))
         plain = plain_greedy(engine, ids, 200)
         spec, stats = gen.generate(ids, max_tokens=200, params=SamplingParams())
         same = plain == spec

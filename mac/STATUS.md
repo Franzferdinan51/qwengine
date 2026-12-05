@@ -70,7 +70,7 @@ Honest numbers only; a failed gate is recorded as failed.
       Studio python -m qwen4mac.cli --spec dflash bench --tokens 2000
     (run from ~/qwengine-mac/mac; commit + push after each gate.)
 - P1 load + parity vs mlx-vlm 0.8.3 qwen4_moe: FAILED 2026-12-04 ~23:05 ET (gate run, see below) — engine forward crashes in the QSA indexer before any parity numbers are produced. P2-P5, P7 and the final bench were NOT run (decisive-failure rule).
-- P2 plain decode: PENDING (code written)
+- P2 plain decode: PASS 2026-12-05 ~04:05 ET - math QA correct (391+248=639, 27x13=351), plain decode bench 59.0 tok/s over 200 tokens, sample generation coherent.
 - P3 prefill / long context / snapshots: PENDING (code written)
 - P4 DFlash2 + controller: PENDING (code written)
 - P5 MTP + AUTO source selection: PENDING (code written)
@@ -153,3 +153,14 @@ Honest numbers only; a failed gate is recorded as failed.
 - Remaining gates (P2-P5, P7) and the bench test internal
   consistency and speed, not the P1 bar; they are being run under
   Duckets' keep-working order. Results below as they land.
+
+## Tokenizer-shape fix 2026-12-05 ~03:50 ET
+
+- transformers >= 5 returns a BatchEncoding from apply_chat_template
+  (and an Encoding from some encode paths); prefill() received those
+  objects and mx.array rejected them. Added as_token_ids() in
+  generate.py and normalized every tokenize site: generate.py
+  (chat template + encode), cli.py (generate + bench), server.py
+  (chat handler), and the gates.py harness (chat_ids + 3 encode
+  sites). Harness-only change for gates.py; engine behavior
+  unchanged otherwise.

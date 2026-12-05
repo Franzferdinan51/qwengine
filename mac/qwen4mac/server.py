@@ -21,7 +21,7 @@ from typing import List, Optional
 
 from .autogen import AutoGenerator
 from .dflash import DFlash2Drafter, DFlashGenerator
-from .generate import Engine, SamplingParams
+from .generate import Engine, SamplingParams, as_token_ids
 from .mtp import MTPGenerator, MTPHead
 
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
@@ -189,11 +189,13 @@ def make_handler(backend: Backend):
             if request.get("reasoning_effort"):
                 template_kwargs["reasoning_effort"] = request["reasoning_effort"]
             try:
-                prompt_ids = tokenizer.apply_chat_template(
-                    messages,
-                    add_generation_prompt=True,
-                    tokenize=True,
-                    **template_kwargs,
+                prompt_ids = as_token_ids(
+                    tokenizer.apply_chat_template(
+                        messages,
+                        add_generation_prompt=True,
+                        tokenize=True,
+                        **template_kwargs,
+                    )
                 )
             except Exception as exc:  # noqa: BLE001
                 self._error(f"chat template failed: {exc}")
