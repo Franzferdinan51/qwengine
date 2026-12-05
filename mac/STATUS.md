@@ -69,7 +69,7 @@ Honest numbers only; a failed gate is recorded as failed.
       Studio python mac/tests/gates.py p2|p3|p4|p5|p7
       Studio python -m qwen4mac.cli --spec dflash bench --tokens 2000
     (run from ~/qwengine-mac/mac; commit + push after each gate.)
-- P1 load + parity vs mlx-vlm 0.8.3 qwen4_moe: PENDING (code written; reference venv building)
+- P1 load + parity vs mlx-vlm 0.8.3 qwen4_moe: FAILED 2026-12-04 ~23:05 ET (gate run, see below) — engine forward crashes in the QSA indexer before any parity numbers are produced. P2-P5, P7 and the final bench were NOT run (decisive-failure rule).
 - P2 plain decode: PENDING (code written)
 - P3 prefill / long context / snapshots: PENDING (code written)
 - P4 DFlash2 + controller: PENDING (code written)
@@ -86,3 +86,35 @@ Honest numbers only; a failed gate is recorded as failed.
   Studio / Hermes process is ever killed. Test loads only when free
   RAM >= ~40 GB (checked via lms ps + top PhysMem before every load).
 - Only this build's own test processes are killed, by exact pid.
+
+## Gate run 2026-12-04 ~22:58-23:05 ET (overnight gate-runner)
+
+- Headroom at run start: PhysMem 87G used / 40G unused — met the ~40 GB
+  threshold for the first time (Hermes GGUF session IDLE, not generating).
+  The Qwen4 GGUF in LM Studio was never touched and was verified still
+  loaded + IDLE after the run.
+- Harness fixes (test script only, engine untouched): parity_p1.py used
+  the mlx-vlm 0.8.3 `load_model` API incorrectly — it returns the model
+  alone and expects a Path. The script now uses `mlx_vlm.utils.load()`,
+  which returns (model, processor). With that, the REFERENCE forward ran
+  clean for all three golden prompts.
+- P1 RESULT: FAIL — decisive engine failure. Our forward crashes on the
+  first full-attention layer:
+    File "qwen4mac/model.py", line 250, in forward
+    File "qwen4mac/model.py", line 149, in __call__
+    File "qwen4mac/attention.py", line 193, in __call__
+      selection = self.indexer.select(x, cache, position_ids)
+    File "qwen4mac/attention.py", line 76, in select
+      raw_keys = qk[:, :, self.n_heads].squeeze(2)
+  ValueError: [squeeze] Cannot squeeze axis 2 with size 128 which is not equal to 1.
+  Root cause (read from the code): qk is reshaped to
+  (B, L, n_heads + 1, head_dim) with head_dim=128; integer-indexing
+  qk[:, :, n_heads] already yields (B, L, head_dim), so the extra
+  .squeeze(2) tries to squeeze the 128-wide head_dim axis and always
+  raises. The full-attention forward path therefore never executed in
+  pre-gate verification (dry load only). Full traceback: mac/p1.log
+  (local run log, not committed).
+- Disposition per the gate-runner rules: a real engine logic failure is
+  decisive — remaining gates + bench not attempted, this gate job is
+  disabled, and the failure is reported. The engine was NOT patched by
+  the gate-runner; fixing attention.py is a build decision for Duckets.

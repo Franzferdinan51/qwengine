@@ -34,9 +34,9 @@ def cosine(a, b) -> float:
 
 
 def ref_forward(model_path: str, prompts):
-    from mlx_vlm.utils import load_model
+    from mlx_vlm.utils import load
 
-    model, processor = load_model(model_path)
+    model, processor = load(model_path)
     language = model.language_model
     trunk = language.model
     out = {}
