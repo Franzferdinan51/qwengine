@@ -73,7 +73,7 @@ Honest numbers only; a failed gate is recorded as failed.
 - P2 plain decode: PASS 2026-12-05 ~04:05 ET - math QA correct (391+248=639, 27x13=351), plain decode bench 59.0 tok/s over 200 tokens, sample generation coherent.
 - P3 prefill / long context / snapshots: PASS 2026-12-05 ET - needle found at 13.7K and at 54.9K tokens (the harness 32K case overshoots to ~55K by construction), snapshot/restore continuation identical.
 - P4 DFlash2 + controller: FAIL 2026-12-05 ET (gate bar: identical greedy AND >203 tok/s) - identical=False on all 3 prompts; acceptance 119/588, 46/119, 110/644; sustained 73.4 tok/s. Root cause: execution-path numeric variance (see finding below), not a machinery bug.
-- P5 MTP + AUTO source selection: PENDING (code written)
+- P5 MTP + AUTO source selection: FAIL 2026-12-05 ET - MTP identical on 1 of 3 prompts (fibonacci; the two prose prompts diverge - same path-variance cause as P4), tok/round ~2.5; AUTO controller functional (300 tokens, decisions MTP 132 / LOOKUP 1 / NONE 0, tok/round 2.26).
 - P6 kernel hardening (gate >= 260 tok/s sustained): PENDING
 - P7 OpenAI server: PENDING (code written)
 - P8 stretch (prompt lookup in AUTO, prefix snapshots): lookup WIRED
