@@ -46,6 +46,14 @@ Honest numbers only; a failed gate is recorded as failed.
     mx.gather_qmm with the SwitchGLU expansion returns (B, L, k, 1, out)
     and matches manual dequantize+matmul to 0.058 max abs err;
     mx.quantized_matmul matches to 0.059 (bf16 rounding level).
+  - Dry load PASS: Qwen4Model + DFlash2Drafter + MTPHead all construct
+    against the real checkpoint trees with zero missing keys (lazy
+    mx.load, no eval). Reference API for parity confirmed from the
+    installed mlx-vlm 0.8.3 sources (LanguageModel.model trunk,
+    make_cache, hidden_sink capture semantics identical to ours;
+    norm_topk_prob default True matches; GDN q/k L2-norm form matches).
+  - GDN differential PASS: gated_delta_chunked == gated_delta_ops to
+    ~1e-4 max abs err at T = 1/5/64/130 (multi-chunk included).
   - RAM GATE: at 20:21 ET the Mac had 13 GB free (GGUF GENERATING for
     Hermes + full working set) — under the ~40 GB threshold, so no
     test loads yet. P1+ gate runs wait for headroom; code-only work
