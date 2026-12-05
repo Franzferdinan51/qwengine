@@ -12,6 +12,7 @@ tok/s) mirroring qwengine-serve's reporting.
 from __future__ import annotations
 
 import json
+import queue
 import re
 import threading
 import time
@@ -29,11 +30,11 @@ _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 
 def split_reasoning(text: str) -> tuple[str, str]:
     """Return (reasoning, content) splitting on the think block."""
-    if "" in text:
-        head, _, tail = text.partition("")
-        reasoning = head.replace("", "").strip("\n")
+    if "</think>" in text:
+        head, _, tail = text.partition("</think>")
+        reasoning = head.replace("<think>", "").strip("\n")
         return reasoning, tail
-    return text.replace("", "").strip("\n"), ""
+    return text.replace("<think>", "").strip("\n"), ""
 
 
 def parse_tool_calls(text: str):
@@ -57,27 +58,129 @@ def parse_tool_calls(text: str):
 
 
 class Backend:
+    """Generation backend.
+
+    MLX arrays are tied to the thread that created them: a graph that
+    touches checkpoint tensors loaded in the main thread can only be
+    evaluated there ("There is no Stream(cpu, 0) in current thread"
+    in HTTP handler threads - the PLE int64 gather is the first
+    place it bites). The server therefore runs ALL MLX work (model
+    load + every generation) in one dedicated worker thread: when a
+    factory is supplied, the worker builds the engine from it and
+    generate_tokens() funnels jobs to the worker through a queue.
+    Without a factory (direct in-process use), generation runs in
+    the calling thread as before.
+    """
+
     def __init__(
         self,
-        engine: Engine,
+        engine: Optional[Engine],
         spec: str = "auto",
         drafter: Optional[DFlash2Drafter] = None,
         head: Optional[MTPHead] = None,
         block_size: int = 8,
+        factory=None,
+        model_id: Optional[str] = None,
     ):
-        self.engine = engine
         self.spec = spec
+        self.block_size = block_size
+        self.factory = factory
+        self.lock = threading.Lock()
+        self._jobs: "queue.Queue" = queue.Queue()
+        self._ready = threading.Event()
+        self._build_error: Optional[BaseException] = None
+        self._worker: Optional[threading.Thread] = None
+        self.engine: Optional[Engine] = None
+        self.dflash = None
+        self.mtp = None
+        self.auto = None
+        if factory is None:
+            if engine is None:
+                raise ValueError("Backend needs an engine or a factory")
+            self._build(engine, drafter, head)
+            self.model_id = engine.model_path.name
+            self._ready.set()
+        else:
+            if model_id is None:
+                raise ValueError("factory-backed Backend needs model_id")
+            self.model_id = model_id
+
+    def _build(self, engine, drafter, head) -> None:
+        self.engine = engine
         self.dflash = (
-            DFlashGenerator(engine, drafter, block_size=block_size) if drafter else None
+            DFlashGenerator(engine, drafter, block_size=self.block_size)
+            if drafter
+            else None
         )
         self.mtp = MTPGenerator(engine, head) if head else None
         self.auto = (
-            AutoGenerator(engine, head) if (spec == "auto" and head is not None) else None
+            AutoGenerator(engine, head)
+            if (self.spec == "auto" and head is not None)
+            else None
         )
-        self.lock = threading.Lock()
-        self.model_id = engine.model_path.name
+
+    def start(self) -> None:
+        """Spawn the worker thread (factory mode only; idempotent)."""
+        if self.factory is None or self._worker is not None:
+            return
+        self._worker = threading.Thread(
+            target=self._worker_loop, name="qwen4mac-mlx-worker", daemon=True
+        )
+        self._worker.start()
+
+    def wait_ready(self) -> None:
+        if self.factory is None:
+            return
+        self.start()
+        self._ready.wait()
+        if self._build_error is not None:
+            raise RuntimeError(f"model build failed: {self._build_error}")
+
+    def _worker_loop(self) -> None:
+        try:
+            engine, drafter, head = self.factory()
+            self._build(engine, drafter, head)
+        except BaseException as exc:  # noqa: BLE001
+            self._build_error = exc
+        self._ready.set()
+        if self._build_error is not None:
+            return
+        while True:
+            job = self._jobs.get()
+            fn, box, done = job
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+            done.set()
 
     def generate_tokens(
+        self,
+        prompt_ids: List[int],
+        max_tokens: int,
+        params: SamplingParams,
+        on_token=None,
+    ) -> tuple[List[int], dict]:
+        if self.factory is None:
+            return self._generate_tokens_impl(prompt_ids, max_tokens, params, on_token)
+        self.wait_ready()
+        box: dict = {}
+        done = threading.Event()
+        self._jobs.put(
+            (
+                lambda: self._generate_tokens_impl(
+                    prompt_ids, max_tokens, params, on_token
+                ),
+                box,
+                done,
+            )
+        )
+        done.wait()
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
+    def _generate_tokens_impl(
         self,
         prompt_ids: List[int],
         max_tokens: int,
@@ -178,6 +281,7 @@ def make_handler(backend: Backend):
             self._chat(request)
 
         def _chat(self, request: dict):
+            backend.wait_ready()
             messages = request.get("messages")
             if not messages:
                 self._error("messages is required")
@@ -248,11 +352,15 @@ def make_handler(backend: Backend):
                 return
 
             # Streaming: emit deltas as tokens land.
+            # The SSE body has no Content-Length, so the connection
+            # must close at the end of the response or a read-to-EOF
+            # client waits forever for a body that already finished.
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
+            self.send_header("Connection", "close")
             self.end_headers()
+            self.close_connection = True
             state = {"sent_reasoning": 0, "sent_content": 0, "tokens": []}
 
             def emit(payload: dict):
@@ -300,6 +408,7 @@ def make_handler(backend: Backend):
 
 
 def serve(backend: Backend, host: str = "127.0.0.1", port: int = 8004):
+    backend.start()
     server = ThreadingHTTPServer((host, port), make_handler(backend))
     print(f"qwen4mac serving {backend.model_id} on http://{host}:{port} (spec={backend.spec})")
     server.serve_forever()

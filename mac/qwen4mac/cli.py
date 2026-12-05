@@ -109,18 +109,30 @@ def cmd_bench(args) -> int:
 def cmd_serve(args) -> int:
     from .server import Backend, serve
 
-    engine = _load_engine(args)
-    drafter = None
-    head = None
-    if args.spec in ("dflash", "auto") and Path(args.drafter).exists():
-        from .dflash import DFlash2Drafter
+    def factory():
+        # Runs inside the backend's MLX worker thread: MLX arrays are
+        # tied to their creating thread, so the model must be loaded
+        # in the same thread that will run every generation.
+        engine = _load_engine(args)
+        drafter = None
+        head = None
+        if args.spec in ("dflash", "auto") and Path(args.drafter).exists():
+            from .dflash import DFlash2Drafter
 
-        drafter = DFlash2Drafter(args.drafter, engine.model)
-    if args.spec in ("mtp", "auto") and Path(args.mtp).exists():
-        from .mtp import MTPHead
+            drafter = DFlash2Drafter(args.drafter, engine.model)
+        if args.spec in ("mtp", "auto") and Path(args.mtp).exists():
+            from .mtp import MTPHead
 
-        head = MTPHead(args.mtp, engine.model, engine.cfg)
-    backend = Backend(engine, spec=args.spec, drafter=drafter, head=head, block_size=args.block_size)
+            head = MTPHead(args.mtp, engine.model, engine.cfg)
+        return engine, drafter, head
+
+    backend = Backend(
+        None,
+        spec=args.spec,
+        block_size=args.block_size,
+        factory=factory,
+        model_id=Path(args.model).name,
+    )
     serve(backend, host=args.host, port=args.port)
     return 0
 
