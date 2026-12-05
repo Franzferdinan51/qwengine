@@ -85,6 +85,12 @@ class Engine:
         self._tokenizer = None
 
     def load(self) -> "Engine":
+        # Bound MLX's allocator cache pool: uncapped, the pool grows to
+        # ~30 GB during long prefills (freed transient blocks are kept),
+        # doubling the process footprint and tripping macOS jetsam on
+        # 55K-token prefills even though active memory stays ~31 GB.
+        # 8 GiB is ample for decode-step block reuse.
+        mx.set_cache_limit(8 * 1024**3)
         tree = load_checkpoint(self.model_path)
         self.model = Qwen4Model(self.cfg, tree)
         mx.eval(tree["lm_head.weight"])

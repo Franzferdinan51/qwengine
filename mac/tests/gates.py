@@ -122,7 +122,7 @@ def gate_p3() -> int:
         toks2.append(tok)
         logits, _ = engine.model(mx.array([[tok]], dtype=mx.int32), cache)
         logits = logits[:, -1]
-    same = toks2 == toks[20:]
+    same = toks2 == toks[19:39]
     print(f"snapshot/restore continuation identical: {same}")
     ok = ok and same
     print("P3:", "PASS" if ok else "FAIL")

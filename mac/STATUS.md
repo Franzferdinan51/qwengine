@@ -71,7 +71,7 @@ Honest numbers only; a failed gate is recorded as failed.
     (run from ~/qwengine-mac/mac; commit + push after each gate.)
 - P1 load + parity vs mlx-vlm 0.8.3 qwen4_moe: FAILED 2026-12-04 ~23:05 ET (gate run, see below) — engine forward crashes in the QSA indexer before any parity numbers are produced. P2-P5, P7 and the final bench were NOT run (decisive-failure rule).
 - P2 plain decode: PASS 2026-12-05 ~04:05 ET - math QA correct (391+248=639, 27x13=351), plain decode bench 59.0 tok/s over 200 tokens, sample generation coherent.
-- P3 prefill / long context / snapshots: PENDING (code written)
+- P3 prefill / long context / snapshots: PASS 2026-12-05 ET - needle found at 13.7K and at 54.9K tokens (the harness 32K case overshoots to ~55K by construction), snapshot/restore continuation identical.
 - P4 DFlash2 + controller: PENDING (code written)
 - P5 MTP + AUTO source selection: PENDING (code written)
 - P6 kernel hardening (gate >= 260 tok/s sustained): PENDING
@@ -164,3 +164,22 @@ Honest numbers only; a failed gate is recorded as failed.
   (chat handler), and the gates.py harness (chat_ids + 3 encode
   sites). Harness-only change for gates.py; engine behavior
   unchanged otherwise.
+
+## Cache-pool fix + P3 harness notes 2026-12-05 ET
+
+- ENGINE FIX (generate.py, Engine.load): mx.set_cache_limit(8 GiB).
+  Root cause of the repeated Killed:9 deaths on the long P3 prompt:
+  MLX's allocator cache pool grew to ~29 GB during prefill (freed
+  transient blocks are retained), so the process footprint hit
+  ~59 GB at a 32K prefill (active memory only ~31 GB) and macOS
+  jetsam killed it on the 55K case - twice in the gate, once in a
+  bare-prefill repro (tests/diag_mem2.py). With the cap: 48K prefill
+  completes, pool pinned at 8.6 GB, footprint ~39 GB.
+- HARNESS FIX (tests/gates.py): the snapshot/restore assertion was
+  off by one. The snapshot is taken before token 19 is consumed, so
+  a correct replay reproduces toks[19:39], not toks[20:]. Proven by
+  tests/diag_snap.py: restored cache is checksum-identical to the
+  snapshot (0 differing entries across all 40 layers) and the
+  regenerated sequence was exactly the original continuation
+  shifted by one token. Assertion corrected to toks[19:39]; the
+  engine snapshot/restore machinery itself was never broken.
