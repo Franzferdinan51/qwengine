@@ -9,3 +9,7 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+qwmac.tar
+.venv-done
+venv-build.log
