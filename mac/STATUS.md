@@ -72,7 +72,7 @@ Honest numbers only; a failed gate is recorded as failed.
 - P1 load + parity vs mlx-vlm 0.8.3 qwen4_moe: FAILED 2026-12-04 ~23:05 ET (gate run, see below) — engine forward crashes in the QSA indexer before any parity numbers are produced. P2-P5, P7 and the final bench were NOT run (decisive-failure rule).
 - P2 plain decode: PASS 2026-12-05 ~04:05 ET - math QA correct (391+248=639, 27x13=351), plain decode bench 59.0 tok/s over 200 tokens, sample generation coherent.
 - P3 prefill / long context / snapshots: PASS 2026-12-05 ET - needle found at 13.7K and at 54.9K tokens (the harness 32K case overshoots to ~55K by construction), snapshot/restore continuation identical.
-- P4 DFlash2 + controller: PENDING (code written)
+- P4 DFlash2 + controller: FAIL 2026-12-05 ET (gate bar: identical greedy AND >203 tok/s) - identical=False on all 3 prompts; acceptance 119/588, 46/119, 110/644; sustained 73.4 tok/s. Root cause: execution-path numeric variance (see finding below), not a machinery bug.
 - P5 MTP + AUTO source selection: PENDING (code written)
 - P6 kernel hardening (gate >= 260 tok/s sustained): PENDING
 - P7 OpenAI server: PENDING (code written)
@@ -183,3 +183,25 @@ Honest numbers only; a failed gate is recorded as failed.
   regenerated sequence was exactly the original continuation
   shifted by one token. Assertion corrected to toks[19:39]; the
   engine snapshot/restore machinery itself was never broken.
+
+## P4 finding 2026-12-05 ET - verify machinery proven sound
+
+- ORACLE TEST (tests/diag_oracle.py): with drafts taken from the
+  plain-greedy sequence itself, round 1 accepted 5/7 drafts and then
+  committed bonus 17163 where sequential greedy has 9169 - i.e. the
+  target BLOCK forward (width 8) predicts a different token than the
+  SEQUENTIAL forward at a near-tie (England vs Spain after
+  "the capital of"; both coherent). The mismatch happened inside
+  round 1, before any trim: verify + trim_cache are correct.
+- The drafter cache holds context k/v only (proposal-block k/v are
+  transient, never cached) - no mask pollution; the drafter code
+  reads correctly.
+- So P4 fails for the same root phenomenon as the P1 bar: this
+  architecture's forward paths (chunked vs sequential vs block)
+  diverge numerically enough to flip near-tie argmaxes, and the
+  drafter - trained against the reference implementation's
+  numerics - accepts at only 17-39% against our trunk's drifted
+  distribution (Splash on the same pair: ~2.5 tok/cycle).
+  Closing this gap means op-level numeric alignment with the
+  reference through all 40 layers - a project, not a patch.
+  P4 verdict stays FAIL by its own bar; the bar was NOT rewritten.
